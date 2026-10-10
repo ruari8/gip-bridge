@@ -1,6 +1,8 @@
 #!/bin/sh
 # Installs gipbridged as a per-user LaunchAgent so it starts at login and
-# restarts if it exits. Pass --uninstall to remove it.
+# restarts if it exits. Any arguments are passed on to gipbridged, e.g.
+#   ./scripts/install-launchagent.sh --lt-deadzone 60
+# Pass --uninstall to remove it.
 set -eu
 
 LABEL="io.github.gip-bridge.gipbridged"
@@ -21,6 +23,12 @@ fi
 mkdir -p "$BIN_DIR" "$(dirname "$PLIST")"
 install -m 755 "$ROOT/build/gipbridged" "$BIN_DIR/gipbridged"
 
+ARGS=""
+for arg in "$@"; do
+    ARGS="$ARGS
+        <string>$arg</string>"
+done
+
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -30,7 +38,7 @@ cat > "$PLIST" <<EOF
     <string>$LABEL</string>
     <key>ProgramArguments</key>
     <array>
-        <string>$BIN_DIR/gipbridged</string>
+        <string>$BIN_DIR/gipbridged</string>$ARGS
     </array>
     <key>RunAtLoad</key>
     <true/>

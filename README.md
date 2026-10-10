@@ -66,6 +66,16 @@ H="$HOME/Library/Application Support/Highball"
 
 Replace `<engine>` with the folder name under `engines/`. Quit Highball's Steam first, or prefix the command with `WINEMSYNC=1`.
 
+### Worn triggers
+
+If a trigger registers as partly pressed when nobody is touching it, give it a deadzone. Below that percentage of its travel the trigger reads as released, and the rest of its range is stretched to cover the full scale. Pass the option when installing the LaunchAgent:
+
+```sh
+./scripts/install-launchagent.sh --lt-deadzone 65   # left trigger; --rt-deadzone for the right
+```
+
+Use `gipbridged --monitor` to see where your trigger rests and set the deadzone just above it.
+
 ### Steam games
 
 If Steam Input is turned on for the game, Steam may hide the controller from the game. Set **Properties → Controller** to **Disable Steam Input** for that game.
