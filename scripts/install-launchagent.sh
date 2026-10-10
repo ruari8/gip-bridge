@@ -1,0 +1,46 @@
+#!/bin/sh
+# Installs gipbridged as a per-user LaunchAgent so it starts at login and
+# restarts if it exits. Pass --uninstall to remove it.
+set -eu
+
+LABEL="io.github.gip-bridge.gipbridged"
+BIN_DIR="$HOME/.local/bin"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/Library/Logs/gipbridged.log"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+
+if [ "${1:-}" = "--uninstall" ]; then
+    rm -f "$PLIST" "$BIN_DIR/gipbridged"
+    echo "Removed $LABEL"
+    exit 0
+fi
+
+[ -x "$ROOT/build/gipbridged" ] || { echo "run 'make' first" >&2; exit 1; }
+mkdir -p "$BIN_DIR" "$(dirname "$PLIST")"
+install -m 755 "$ROOT/build/gipbridged" "$BIN_DIR/gipbridged"
+
+cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$BIN_DIR/gipbridged</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardErrorPath</key>
+    <string>$LOG</string>
+</dict>
+</plist>
+EOF
+
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+echo "Installed $LABEL (log: $LOG)"

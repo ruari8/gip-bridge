@@ -1,0 +1,98 @@
+# gip-bridge
+
+Use third-party wired Xbox One / Xbox Series controllers (PowerA, PDP, Hori, and others) on macOS in Windows games running under Wine (Highball, CrossOver, Whisky, Sikarugir, Heroic and so on).
+
+## Why these controllers don't work on a Mac
+
+Xbox One and Series controllers speak a USB protocol called GIP. macOS ships a GIP driver, but it only loads for controllers made by Microsoft. A PowerA or PDP controller speaks exactly the same protocol, but macOS ignores it, so it never turns on (the Xbox button stays dark) and no app can see it.
+
+Apps can talk to the controller directly from user space, but they can't easily hand it to games as a controller. Creating a virtual gamepad on macOS needs an entitlement that Apple has to grant. gip-bridge avoids that problem for Wine games: games running under Wine ask Windows' XInput API for controller state, and we supply our own XInput DLL.
+
+## How it works
+
+```
+controller ──USB──▶ gipbridged ──shared file──▶ xinput1_4.dll ──▶ game
+                   (macOS, libusb)  /tmp/gip-bridge.state   (inside Wine)
+```
+
+- **`gipbridged`** is a small macOS daemon. It finds every USB device with a GIP interface (class `ff/47/d0`), wakes it up, decodes its input, and writes the state to `/tmp/gip-bridge.state`. Rumble requests travel back the same way.
+- **`xinput1_4.dll`, `xinput1_3.dll`, `xinput9_1_0.dll`** are a Windows XInput implementation that reads that file. They're installed next to one game's `.exe` and enabled with a per-game Wine DLL override, so nothing else in the prefix changes.
+
+Controllers are matched by protocol, not by a list of IDs, so most GIP controllers should work without changes.
+
+## Tested controllers
+
+| Controller | USB ID | Status |
+|---|---|---|
+| PowerA Xbox Series X Wired Controller | `20d6:2035` | Input works |
+
+If you try another controller, please add it with a pull request, whether it worked or not.
+
+## Requirements
+
+- macOS on Apple Silicon or Intel
+- [Homebrew](https://brew.sh) packages: `brew install libusb mingw-w64 pkg-config`
+- A Wine-based launcher
+
+## Install
+
+```sh
+make                              # builds build/gipbridged and build/wine/*.dll
+./scripts/install-launchagent.sh  # runs gipbridged now and at every login
+```
+
+Plug the controller in. `gipbridged --list` should show it, and its Xbox button should light up.
+
+Then enable the bridge for a game:
+
+```sh
+./scripts/install-wine.sh \
+  --prefix  /path/to/wine/prefix \
+  --wine    /path/to/wine \
+  --game    "/path/to/wine/prefix/drive_c/.../Game.exe"
+```
+
+Undo it with the same command plus `--uninstall`.
+
+### Highball example
+
+```sh
+H="$HOME/Library/Application Support/Highball"
+./scripts/install-wine.sh \
+  --prefix "$H/bottles/Games" \
+  --wine   "$H/engines/<engine>/engine/bin/wine" \
+  --game   "$H/bottles/Games/drive_c/Program Files (x86)/Steam/steamapps/common/Outer Wilds/OuterWilds.exe"
+```
+
+Replace `<engine>` with the folder name under `engines/`. Quit Highball's Steam first, or prefix the command with `WINEMSYNC=1`.
+
+### Steam games
+
+If Steam Input is turned on for the game, Steam may hide the controller from the game. Set **Properties → Controller** to **Disable Steam Input** for that game.
+
+## Troubleshooting
+
+| Command | What it shows |
+|---|---|
+| `gipbridged --list` | GIP controllers on USB, with their endpoints |
+| `gipbridged --monitor` | Live input as the game will see it |
+| `gipbridged -v` | Every USB packet in both directions (stop the LaunchAgent first) |
+| `~/Library/Logs/gipbridged.log` | The LaunchAgent's log |
+
+To stop the LaunchAgent temporarily: `launchctl bootout gui/$(id -u)/io.github.gip-bridge.gipbridged`
+
+If the controller is found but stays dark or sends no input, it probably needs an extra startup packet. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Limitations
+
+- Wired USB only. Wireless adapters and Bluetooth aren't supported.
+- While the bridge is enabled for a game, that game sees only bridged controllers, not ones macOS already supports (such as official Microsoft pads).
+- Windows games under Wine only. Native macOS games would need a virtual HID device, which requires an Apple entitlement.
+
+## Credits
+
+The GIP packet formats and controller startup sequences are documented by the Linux [`xpad`](https://github.com/torvalds/linux/blob/master/drivers/input/joystick/xpad.c) driver and [SDL](https://github.com/libsdl-org/SDL). gip-bridge is an independent implementation.
+
+## License
+
+MIT
