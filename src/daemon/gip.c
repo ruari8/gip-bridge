@@ -13,16 +13,16 @@ const struct gip_init_packet gip_init_packets[] = {
     /* Power on: tells the controller a host is ready for input */
     { 0x0000, 0x0000, 5, { GIP_CMD_POWER, GIP_FLAG_INTERNAL, 0, 0x01, 0x00 } },
 
+    /* Xbox button LED on. Microsoft pads light it themselves; many
+     * third-party pads stay dark until the host asks. */
+    { 0x0000, 0x0000, 7, { GIP_CMD_LED, GIP_FLAG_INTERNAL, 0, 0x03, 0x00, 0x01, 0x14 } },
+
     /* Microsoft Xbox One S / Elite 2: switch to full input reports */
     { 0x045e, 0x02ea, 5, { GIP_CMD_POWER, GIP_FLAG_INTERNAL, 0, 0x0f, 0x06 } },
     { 0x045e, 0x0b00, 5, { GIP_CMD_POWER, GIP_FLAG_INTERNAL, 0, 0x0f, 0x06 } },
 
-    /* PDP: LED on, then the authentication-done message */
-    { 0x0e6f, 0x0000, 7, { GIP_CMD_LED, GIP_FLAG_INTERNAL, 0, 0x03, 0x00, 0x01, 0x14 } },
+    /* PDP, and a PowerA-branded PDP pad: the authentication-done message */
     { 0x0e6f, 0x0000, 6, { GIP_CMD_AUTH, GIP_FLAG_INTERNAL, 0, 0x02, 0x01, 0x00 } },
-
-    /* PowerA rebranded PDP pad */
-    { 0x20d6, 0xa01a, 7, { GIP_CMD_LED, GIP_FLAG_INTERNAL, 0, 0x03, 0x00, 0x01, 0x14 } },
     { 0x20d6, 0xa01a, 6, { GIP_CMD_AUTH, GIP_FLAG_INTERNAL, 0, 0x02, 0x01, 0x00 } },
 };
 

@@ -189,6 +189,14 @@ static uint8_t apply_deadzone(uint8_t value, unsigned percent)
     return (uint8_t)((value - dead) * 255 / (255 - dead));
 }
 
+static void send_rumble(libusb_device_handle *h, const struct usb_target *t,
+                        uint8_t *seq, uint16_t low, uint16_t high)
+{
+    uint8_t pkt[GIP_MAX_PACKET];
+    size_t len = gip_rumble_packet((*seq)++, low, high, pkt);
+    send_packet(h, t->ep_out, pkt, (int)len);
+}
+
 static void publish(struct gipb_pad *pad, const struct gip_state *st)
 {
     gipb_write_begin(pad);
@@ -255,7 +263,7 @@ static void *pad_thread(void *arg)
     uint32_t rumble_seen = __atomic_load_n(&pad->rumble_seq, __ATOMIC_ACQUIRE);
     uint32_t polls_seen = 0;
     uint64_t polls_changed_at = now_ms();
-    int rumbling = 0;
+    uint16_t want_low = 0, want_high = 0, sent_low = 0, sent_high = 0;
 
     while (running) {
         uint8_t buf[GIP_MAX_PACKET], ack[GIP_MAX_PACKET];
@@ -276,14 +284,13 @@ static void *pad_thread(void *arg)
             break;
         }
 
-        /* Rumble requested by the game */
+        /* Rumble requested by the game. Games often resend the same
+         * values every frame, so only changes go to the controller. */
         uint32_t rumble_now = __atomic_load_n(&pad->rumble_seq, __ATOMIC_ACQUIRE);
         if (rumble_now != rumble_seen) {
             rumble_seen = rumble_now;
-            uint8_t pkt[GIP_MAX_PACKET];
-            size_t len = gip_rumble_packet(seq++, pad->rumble_low, pad->rumble_high, pkt);
-            send_packet(h, t->ep_out, pkt, (int)len);
-            rumbling = pad->rumble_low || pad->rumble_high;
+            want_low = pad->rumble_low;
+            want_high = pad->rumble_high;
         }
 
         /* A game that quits or hangs mid-rumble must not leave it buzzing */
@@ -291,19 +298,19 @@ static void *pad_thread(void *arg)
         if (polls != polls_seen) {
             polls_seen = polls;
             polls_changed_at = now_ms();
-        } else if (rumbling && now_ms() - polls_changed_at > RUMBLE_IDLE_MS) {
-            uint8_t pkt[GIP_MAX_PACKET];
-            size_t len = gip_rumble_packet(seq++, 0, 0, pkt);
-            send_packet(h, t->ep_out, pkt, (int)len);
-            rumbling = 0;
+        } else if (now_ms() - polls_changed_at > RUMBLE_IDLE_MS) {
+            want_low = want_high = 0;
+        }
+
+        if (want_low != sent_low || want_high != sent_high) {
+            send_rumble(h, t, &seq, want_low, want_high);
+            sent_low = want_low;
+            sent_high = want_high;
         }
     }
 
-    if (rumbling) {
-        uint8_t pkt[GIP_MAX_PACKET];
-        size_t len = gip_rumble_packet(seq++, 0, 0, pkt);
-        send_packet(h, t->ep_out, pkt, (int)len);
-    }
+    if (sent_low || sent_high)
+        send_rumble(h, t, &seq, 0, 0);
     gipb_write_begin(pad);
     pad->connected = 0;
     gipb_write_end(pad);
@@ -462,24 +469,66 @@ static int monitor(const char *path)
     return 0;
 }
 
+/* Rumbles every connected pad for a second, the same way a game would. */
+static int rumble_test(const char *path)
+{
+    int fd = open(path, O_RDWR);
+    if (fd < 0) {
+        log_msg("cannot open %s: is gipbridged running?", path);
+        return 1;
+    }
+    struct gipb_shm *s = mmap(NULL, sizeof(*s), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (s == MAP_FAILED || s->magic != GIPB_MAGIC) {
+        log_msg("%s is not a gip-bridge state file", path);
+        return 1;
+    }
+
+    int found = 0;
+    for (int step = 0; step < 2; step++) {
+        uint16_t level = step == 0 ? 40000 : 0;
+        for (int i = 0; i < GIPB_MAX_PADS; i++) {
+            struct gipb_pad *pad = &s->pads[i];
+            if (!__atomic_load_n(&pad->connected, __ATOMIC_ACQUIRE))
+                continue;
+            found = 1;
+            pad->rumble_low = level;
+            pad->rumble_high = level;
+            __atomic_add_fetch(&pad->rumble_seq, 1, __ATOMIC_RELEASE);
+        }
+        /* Keep polling so the daemon's idle guard does not cut it short */
+        for (int t = 0; step == 0 && t < 20; t++) {
+            for (int i = 0; i < GIPB_MAX_PADS; i++)
+                __atomic_add_fetch(&s->pads[i].client_polls, 1, __ATOMIC_RELAXED);
+            usleep(50 * 1000);
+        }
+    }
+    if (!found)
+        log_msg("no controllers connected");
+    else
+        printf("sent 1 second of rumble (close any running game first, it overrides this)\n");
+    return found ? 0 : 1;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
             "usage: gipbridged [-v] [--state PATH] [--lt-deadzone PCT] [--rt-deadzone PCT]\n"
-            "                  [--list | --monitor]\n"
+            "                  [--list | --monitor | --test-rumble]\n"
             "  -v                 log every USB packet\n"
             "  --lt-deadzone PCT  ignore the left trigger below PCT%% of its travel\n"
             "  --rt-deadzone PCT  same for the right trigger\n"
             "  --state PATH       shared state file (default %s, or $%s)\n"
             "  --list             print connected GIP controllers and exit\n"
-            "  --monitor          show live input from a running gipbridged\n",
+            "  --monitor          show live input from a running gipbridged\n"
+            "  --test-rumble      rumble connected controllers for one second\n",
             GIPB_STATE_PATH_UNIX, GIPB_STATE_ENV);
 }
 
 int main(int argc, char **argv)
 {
     const char *state_path = getenv(GIPB_STATE_ENV);
-    int list_only = 0, monitor_only = 0;
+    int list_only = 0, monitor_only = 0, rumble_only = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-v")) {
             verbose = 1;
@@ -487,6 +536,8 @@ int main(int argc, char **argv)
             list_only = 1;
         } else if (!strcmp(argv[i], "--monitor")) {
             monitor_only = 1;
+        } else if (!strcmp(argv[i], "--test-rumble")) {
+            rumble_only = 1;
         } else if ((!strcmp(argv[i], "--lt-deadzone") || !strcmp(argv[i], "--rt-deadzone")) && i + 1 < argc) {
             int percent = atoi(argv[i + 1]);
             if (percent < 0 || percent > 95) {
@@ -506,6 +557,8 @@ int main(int argc, char **argv)
         state_path = GIPB_STATE_PATH_UNIX;
     if (monitor_only)
         return monitor(state_path);
+    if (rumble_only)
+        return rumble_test(state_path);
 
     libusb_context *ctx;
     int r = libusb_init(&ctx);

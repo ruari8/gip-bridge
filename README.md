@@ -86,6 +86,7 @@ If Steam Input is turned on for the game, Steam may hide the controller from the
 |---|---|
 | `gipbridged --list` | GIP controllers on USB, with their endpoints |
 | `gipbridged --monitor` | Live input as the game will see it |
+| `gipbridged --test-rumble` | Rumbles each controller for a second (close games first) |
 | `gipbridged -v` | Every USB packet in both directions (stop the LaunchAgent first) |
 | `~/Library/Logs/gipbridged.log` | The LaunchAgent's log |
 
