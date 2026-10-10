@@ -24,7 +24,7 @@ Controllers are matched by protocol, not by a list of IDs, so most GIP controlle
 
 | Controller | USB ID | Status |
 |---|---|---|
-| PowerA Xbox Series X Wired Controller | `20d6:2035` | Input works |
+| PowerA Xbox Series X Wired Controller | `20d6:2035` | Input and LED work; rumble untested |
 
 If you try another controller, please add it with a pull request, whether it worked or not.
 
