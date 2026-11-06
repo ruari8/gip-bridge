@@ -1,5 +1,6 @@
 #include "gip.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "gipbridge.h"
@@ -123,4 +124,64 @@ size_t gip_rumble_packet(uint8_t seq, uint16_t low, uint16_t high, uint8_t *out)
     };
     memcpy(out, pkt, sizeof(pkt));
     return sizeof(pkt);
+}
+
+/* Treats a trigger as released below the deadzone and rescales the rest, so
+ * worn triggers that never return to zero do not hold the input down. */
+static uint8_t trigger_with_deadzone(uint8_t value, unsigned percent)
+{
+    unsigned dead = percent * 255 / 100;
+    if (value <= dead)
+        return 0;
+    return (uint8_t)((value - dead) * 255 / (255 - dead));
+}
+
+static int16_t clamp_axis(float value)
+{
+    if (value > 32767)
+        return 32767;
+    return value < -32768 ? -32768 : (int16_t)value;
+}
+
+/* The same for a stick, measured by distance from the centre so that the
+ * direction is kept. Worn sticks do not return to the centre when let go. */
+static void stick_with_deadzone(int16_t *x, int16_t *y, unsigned percent)
+{
+    if (!percent)
+        return;
+    const float full = 32767;
+    float dead = percent * full / 100;
+    float distance = hypotf(*x, *y);
+    if (distance <= dead) {
+        *x = *y = 0;
+        return;
+    }
+    float scale = (distance - dead) / (full - dead) * full / distance;
+    *x = clamp_axis(*x * scale);
+    *y = clamp_axis(*y * scale);
+}
+
+/* What counts as a pressed trigger: XINPUT_GAMEPAD_TRIGGER_THRESHOLD */
+#define TRIGGER_PRESSED 30
+
+static void swap_bumper_and_trigger(struct gip_state *state, uint16_t bumper, uint8_t *trigger)
+{
+    int bumper_down = (state->buttons & bumper) != 0;
+    if (*trigger >= TRIGGER_PRESSED)
+        state->buttons |= bumper;
+    else
+        state->buttons &= (uint16_t)~bumper;
+    *trigger = bumper_down ? 255 : 0;
+}
+
+void gip_apply_options(struct gip_state *state, const struct gip_options *options)
+{
+    state->left_trigger = trigger_with_deadzone(state->left_trigger, options->trigger_deadzone[0]);
+    state->right_trigger = trigger_with_deadzone(state->right_trigger, options->trigger_deadzone[1]);
+    stick_with_deadzone(&state->lx, &state->ly, options->stick_deadzone);
+    stick_with_deadzone(&state->rx, &state->ry, options->stick_deadzone);
+    if (options->bumpers_as_triggers) {
+        swap_bumper_and_trigger(state, GIPB_LEFT_SHOULDER, &state->left_trigger);
+        swap_bumper_and_trigger(state, GIPB_RIGHT_SHOULDER, &state->right_trigger);
+    }
 }

@@ -47,7 +47,7 @@ static struct slot slots[GIPB_MAX_PADS];
 static pthread_mutex_t slots_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile sig_atomic_t running = 1;
 static int verbose;
-static unsigned trigger_deadzone[2]; /* percent, left / right */
+static struct gip_options options;
 
 /* Devices we failed to open, so we do not retry them every scan. */
 static struct { uint8_t bus, address, seen; } ignored[MAX_IGNORED];
@@ -179,16 +179,6 @@ static void send_init(libusb_device_handle *h, const struct usb_target *t,
     }
 }
 
-/* Treats a trigger as released below the deadzone and rescales the rest, so
- * worn triggers that never return to zero do not hold the input down. */
-static uint8_t apply_deadzone(uint8_t value, unsigned percent)
-{
-    unsigned dead = percent * 255 / 100;
-    if (value <= dead)
-        return 0;
-    return (uint8_t)((value - dead) * 255 / (255 - dead));
-}
-
 static void send_rumble(libusb_device_handle *h, const struct usb_target *t,
                         uint8_t *seq, uint16_t low, uint16_t high)
 {
@@ -197,16 +187,19 @@ static void send_rumble(libusb_device_handle *h, const struct usb_target *t,
     send_packet(h, t->ep_out, pkt, (int)len);
 }
 
-static void publish(struct gipb_pad *pad, const struct gip_state *st)
+static void publish(struct gipb_pad *pad, const struct gip_state *raw)
 {
+    struct gip_state st = *raw;
+    gip_apply_options(&st, &options);
+
     gipb_write_begin(pad);
-    pad->buttons = st->buttons;
-    pad->left_trigger = apply_deadzone(st->left_trigger, trigger_deadzone[0]);
-    pad->right_trigger = apply_deadzone(st->right_trigger, trigger_deadzone[1]);
-    pad->lx = st->lx;
-    pad->ly = st->ly;
-    pad->rx = st->rx;
-    pad->ry = st->ry;
+    pad->buttons = st.buttons;
+    pad->left_trigger = st.left_trigger;
+    pad->right_trigger = st.right_trigger;
+    pad->lx = st.lx;
+    pad->ly = st.ly;
+    pad->rx = st.rx;
+    pad->ry = st.ry;
     pad->packet++;
     gipb_write_end(pad);
 }
@@ -514,10 +507,13 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: gipbridged [-v] [--state PATH] [--lt-deadzone PCT] [--rt-deadzone PCT]\n"
+            "                  [--stick-deadzone PCT] [--bumpers-as-triggers]\n"
             "                  [--list | --monitor | --test-rumble]\n"
             "  -v                 log every USB packet\n"
             "  --lt-deadzone PCT  ignore the left trigger below PCT%% of its travel\n"
             "  --rt-deadzone PCT  same for the right trigger\n"
+            "  --stick-deadzone PCT  ignore both sticks below PCT%% of their travel\n"
+            "  --bumpers-as-triggers  swap LB with LT and RB with RT\n"
             "  --state PATH       shared state file (default %s, or $%s)\n"
             "  --list             print connected GIP controllers and exit\n"
             "  --monitor          show live input from a running gipbridged\n"
@@ -544,8 +540,18 @@ int main(int argc, char **argv)
                 log_msg("%s must be between 0 and 95", argv[i]);
                 return 2;
             }
-            trigger_deadzone[argv[i][2] == 'r'] = (unsigned)percent;
+            options.trigger_deadzone[argv[i][2] == 'r'] = (unsigned)percent;
             i++;
+        } else if (!strcmp(argv[i], "--stick-deadzone") && i + 1 < argc) {
+            int percent = atoi(argv[i + 1]);
+            if (percent < 0 || percent > 95) {
+                log_msg("%s must be between 0 and 95", argv[i]);
+                return 2;
+            }
+            options.stick_deadzone = (unsigned)percent;
+            i++;
+        } else if (!strcmp(argv[i], "--bumpers-as-triggers")) {
+            options.bumpers_as_triggers = 1;
         } else if (!strcmp(argv[i], "--state") && i + 1 < argc) {
             state_path = argv[++i];
         } else {

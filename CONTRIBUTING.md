@@ -23,7 +23,10 @@ The Linux [`xpad`](https://github.com/torvalds/linux/blob/master/drivers/input/j
 | `include/gipbridge.h` | Shared-memory layout used by both sides. Bump `GIPB_VERSION` if you change it. |
 | `src/daemon/` | macOS daemon: USB handling (`main.c`) and GIP decoding (`gip.c`) |
 | `src/wine/` | The XInput DLL and its export lists |
+| `src/native/` | The library for native Mac games |
 | `tools/xinput-test.c` | Windows test program that prints controller state under Wine |
+| `tools/native-test.m` | Tests the native library against a fake daemon (`make test-native`) |
+| `tools/options-test.c` | Tests the worn-controller options without a controller (`make test-options`) |
 | `scripts/` | LaunchAgent and per-game installers |
 
 ## Testing the Wine side without a game

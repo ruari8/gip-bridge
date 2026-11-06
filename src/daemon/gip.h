@@ -35,6 +35,13 @@ struct gip_state {
     int16_t  lx, ly, rx, ry;
 };
 
+/* Changes to apply to what the controller reports, for worn hardware. */
+struct gip_options {
+    unsigned trigger_deadzone[2]; /* percent, left / right */
+    unsigned stick_deadzone;      /* percent, both sticks */
+    int bumpers_as_triggers;      /* swaps LB with LT and RB with RT */
+};
+
 /* A packet the host sends once after opening a controller. */
 struct gip_init_packet {
     uint16_t vendor_id;  /* 0 matches any vendor */
@@ -59,6 +66,10 @@ enum gip_result {
 enum gip_result gip_handle_packet(const uint8_t *pkt, size_t len,
                                   struct gip_state *state,
                                   uint8_t *ack, size_t *ack_len);
+
+/* Applies *options to *state. Trigger deadzones run before the swap, so they
+ * stay attached to the physical trigger. */
+void gip_apply_options(struct gip_state *state, const struct gip_options *options);
 
 /* Builds a rumble packet from XInput motor speeds; returns its length. */
 size_t gip_rumble_packet(uint8_t seq, uint16_t low, uint16_t high, uint8_t *out);
