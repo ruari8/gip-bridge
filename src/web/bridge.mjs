@@ -55,6 +55,10 @@ function sample() {
 
 const empty = Array(count).fill(null)
 function stream(send) {
+    // A daemon may have died while there were no subscribers.
+    heartbeat = undefined
+    lastBeat = -Infinity
+    stable.fill(null)
     let previous, sent = -Infinity
     return setInterval(() => {
         const pads = sample()
@@ -65,9 +69,9 @@ function stream(send) {
         }
         const line = JSON.stringify(pads || empty)
         if (previous !== line || performance.now() - sent >= 250) {
+            if (send(line) === false) return
             previous = line
             sent = performance.now()
-            send(line)
         }
     }, 8)
 }
@@ -79,7 +83,8 @@ if (arg === '--json' && !extra.length) {
         throw err
     })
     stream(line => {
-        if (!process.stdout.writableNeedDrain) process.stdout.write(line + '\n')
+        if (process.stdout.writableNeedDrain) return false
+        process.stdout.write(line + '\n')
     })
 } else if (!extra.length && /^http:\/\/(localhost|127\.0\.0\.1):[1-9]\d{0,4}$/.test(arg) &&
            new URL(arg).origin === arg) {
