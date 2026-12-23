@@ -2,6 +2,8 @@
 
 Use third-party wired Xbox One / Xbox Series controllers (PowerA, PDP, Hori, and others) on macOS in Windows games running under Wine (Highball, CrossOver, Whisky, Sikarugir, Heroic and so on), and in native Mac games built by [nxnative](https://github.com/seedds/nxnative) or [NX2Apple](https://github.com/LNPANDY/NX2Apple).
 
+Local browser games and other programs can also opt in through the [input stream](#browser-games-and-other-apps).
+
 ## Why these controllers don't work on a Mac
 
 Xbox One and Series controllers speak a USB protocol called GIP. macOS ships a GIP driver, but it only loads for controllers made by Microsoft. A PowerA or PDP controller speaks exactly the same protocol, but macOS ignores it, so it never turns on (the Xbox button stays dark) and no app can see it.
@@ -84,6 +86,44 @@ The script copies the library to `~/.local/lib` and adds a line to the game's `~
 - **It only runs in that game.** Nothing changes for other apps, and if `gipbridged` isn't running the game behaves as usual.
 
 To test the library without a game or a controller, run `make test-native`.
+
+### Browser games and other apps
+
+With the daemon running, use Node.js 22 or newer. No npm packages required.
+For a local web game, pass the exact origin you trust (HTTP on localhost or 127.0.0.1 with an explicit port):
+
+```sh
+node src/web/bridge.mjs http://127.0.0.1:5174
+```
+
+Include this before the game starts, only in your local development page:
+
+```html
+<script crossorigin="anonymous" src="http://127.0.0.1:26761/gamepad.js"></script>
+```
+
+The adapter adds standard-mapped objects to `navigator.getGamepads()` while the page is visible.
+Existing browser pads keep priority. Games must poll for input. There are no synthetic connection
+events, haptics or system-wide devices. Remove the script and reload to disable the adapter.
+
+The server binds to IPv4 loopback and accepts browser requests from the specified origin.
+Every page on that origin can read input. Local processes can also read it.
+Only use a trusted local server and stop the bridge with Ctrl-C after playing.
+For a custom client, subscribe to `http://127.0.0.1:26761/pads` with EventSource.
+
+For any language that reads standard input, skip the HTTP server entirely:
+
+```sh
+node src/web/bridge.mjs --json
+```
+
+Each line (or SSE message) is a JSON array of four slots. Each slot is null when
+disconnected or an object with numeric arrays `axes` (LX, LY, RX, RY from −1 to 1,
+up is negative) and `buttons` (A, B, X, Y, LB, RB, LT, RT, Back, Start, LS, RS,
+up, down, left, right, Guide). Triggers range from 0 to 1. Other buttons are 0 or 1.
+The reader samples every 8 ms and sends changes plus a snapshot every 250 ms.
+Treat silence for 750 ms or a closed stream as a disconnect. Input starts once
+the daemon heartbeat advances. Run the reader as the same user as the daemon.
 
 ### Worn controllers
 

@@ -24,6 +24,7 @@ The Linux [`xpad`](https://github.com/torvalds/linux/blob/master/drivers/input/j
 | `src/daemon/` | macOS daemon: USB handling (`main.c`) and GIP decoding (`gip.c`) |
 | `src/wine/` | The XInput DLL and its export lists |
 | `src/native/` | The library for native Mac games |
+| `src/web/` | Optional JSON and browser input adapters. Run `node tools/web-test.mjs` to test without hardware. |
 | `tools/xinput-test.c` | Windows test program that prints controller state under Wine |
 | `tools/native-test.m` | Tests the native library against a fake daemon (`make test-native`) |
 | `tools/options-test.c` | Tests the worn-controller options without a controller (`make test-options`) |
